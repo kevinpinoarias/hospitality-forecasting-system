@@ -554,6 +554,8 @@ https://hospitality-forecasting-assistant-56220375160.us-central1.run.app
 
 > Messages are sent to Google's Gemini API to write the answers, so please don't type personal data - see [Data and privacy](#data-and-privacy).
 
+**Which language model answers.** `gemini-3.1-flash-lite`, with `gemini-flash-lite-latest` and then `gemini-3.5-flash` as automatic backups: each model gets 20 seconds, and on an error or a timeout the next one takes over; if none answers, the chat says so plainly instead of showing nothing. This was added after Gemini's models failed in turn from 23 November 2026 (`gemini-3.1-flash-lite` returned "503, high demand" for over a day, then `gemini-3.5-flash` timed out on every call). A model joins the chain only after passing the 19-case evaluation below; all three are from the same provider, so a Google-wide outage still stops the chat.
+
 It has eight tools, all grounded in real, already-computed data - it never invents a figure:
 
 - **`get_forecast`** and **`get_forecast_range`** - the same `/predict` API above, in plain language, for one date or a period of up to 31 days: a forecast, what's special about the day (payday, bank and school holidays, weekend trading, the weather), "what if it rains", and how a forecast compares to what actually happened (it knows the venue is closed on Christmas Day and New Year's Day, so it won't present those as real forecasting misses).

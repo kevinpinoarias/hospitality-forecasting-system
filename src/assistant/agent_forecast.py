@@ -28,12 +28,13 @@ import os
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
+from langchain.agents.middleware import ModelFallbackMiddleware
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 
 from src.assistant import tools as tool_functions
-from src.assistant.query_forecast import MODEL, SYSTEM_INSTRUCTION, TOOL_FUNCTIONS
+from src.assistant.query_forecast import BACKUP_MODELS, MODEL, MODEL_TIMEOUT_SECONDS, SYSTEM_INSTRUCTION, TOOL_FUNCTIONS
 
 # The model chosen in the chat's dropdown travels with each message as a per-call setting
 # (config["configurable"]["model_version"]); the two forecast tools read it from there, so the
@@ -125,7 +126,13 @@ def build_agent(mode: str | None = None):
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set - check your .env file.")
 
-    llm = ChatGoogleGenerativeAI(model=MODEL, google_api_key=api_key)
+    # The main model, and the backups the agent switches to, in order, when a call fails or takes longer than
+    # MODEL_TIMEOUT_SECONDS (a hanging model never "fails" otherwise, so the backups would never take over).
+    def gemini(name: str) -> ChatGoogleGenerativeAI:
+        return ChatGoogleGenerativeAI(model=name, google_api_key=api_key, timeout=MODEL_TIMEOUT_SECONDS, max_retries=1)
+
+    llm = gemini(MODEL)
+    middleware = [ModelFallbackMiddleware(*(gemini(name) for name in BACKUP_MODELS))] if BACKUP_MODELS else []
     mode = mode or tools_mode()
 
     if mode == "mcp":
@@ -139,6 +146,7 @@ def build_agent(mode: str | None = None):
             tools=session.tools,
             system_prompt=SYSTEM_INSTRUCTION + ACCURACY_CHECK_INSTRUCTION,
             checkpointer=InMemorySaver(),
+            middleware=middleware,
         )
         return MCPAgent(graph, session)
 
@@ -147,7 +155,25 @@ def build_agent(mode: str | None = None):
         tools=DIRECT_TOOLS,
         system_prompt=SYSTEM_INSTRUCTION + ACCURACY_CHECK_INSTRUCTION,
         checkpointer=InMemorySaver(),
+        middleware=middleware,
     )
+
+
+# What the chat shows instead of no answer at all, when every model fails or a service does not reply in time
+# (the forecasting API can take close to a minute to start after a quiet spell).
+BUSY_MESSAGE = (
+    "Sorry - I couldn't get an answer just now: the forecasting service or the AI that writes my replies "
+    "didn't respond in time. Please try again in a minute."
+)
+
+
+def answer(agent, question: str, thread_id: str, model_version: str | None = None) -> str:
+    """The chat's reply to one message: the agent's answer, or BUSY_MESSAGE if every model failed."""
+    try:
+        result = invoke_agent(agent, question, thread_id, model_version)
+    except Exception:
+        return BUSY_MESSAGE
+    return _extract_text(result["messages"][-1].content)
 
 
 def invoke_agent(agent, question: str, thread_id: str, model_version: str | None = None):
