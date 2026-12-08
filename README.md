@@ -1,4 +1,4 @@
-> **Note:** the live chat assistant may be down at times. Google's Gemini service, which writes its answers, has been returning "503 - high demand" errors on and off since 23 November 2026. The forecasting API is not affected. If the chat does not answer, please try again later.
+> **Note:** the live chat assistant may be down at times. Google's Gemini service, which writes its answers, has been returning "503 - high demand" errors on and off since 23 November 2026. The forecasting API is not affected. When that happens the chat shows the forecast for the next two weeks instead of a written answer.
 
 # Hospitality Forecasting System
 
@@ -555,6 +555,8 @@ https://hospitality-forecasting-assistant-56220375160.us-central1.run.app
 > Same cold-start note as the API above: this also scales to zero when idle, so the first message can take 20-45 seconds.
 
 > Messages are sent to Google's Gemini API to write the answers, so please don't type personal data - see [Data and privacy](#data-and-privacy).
+
+**Which language model answers.** `gemini-3.1-flash-lite`, with `gemini-3.5-flash-lite` and then `gemini-3.6-flash` as automatic backups: each model gets 20 seconds, and on an error or a timeout the next one takes over. If none answers, the chat still shows the model's forecast for the next two weeks, written by code, because the numbers come from the forecasting API and not from the language model. If that API is down too, it shows the usual sales for each weekday at that time of year, with last year's and last week's sales where they are known, clearly marked as not a forecast (`src/assistant/offline_reply.py`). This was added after Gemini's models failed in turn from 23 November 2026 (`gemini-3.1-flash-lite` returned "503, high demand" for over a day, then `gemini-3.5-flash` timed out on every call). A model joins the chain only after the 19-case evaluation below, with every flagged answer read: on 8 December 2026 the main model passed all 20 questions, and the backups passed 17 and 16, with small slips or false alarms and no invented sales figure. The names are exact versions, because Google moves names such as `gemini-flash-lite-latest` to newer models; all three are from the same provider, so in a Google-wide outage the chat can only give those fixed replies.
 
 It has eight tools, all grounded in real, already-computed data - it never invents a figure:
 

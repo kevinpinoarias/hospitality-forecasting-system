@@ -69,12 +69,23 @@ __all__ = [
     "MODEL",
     "SYSTEM_INSTRUCTION",
     "MODEL_INTRO_MESSAGE",
+    "BACKUP_MODELS",
+    "MODEL_TIMEOUT_SECONDS",
     "ask",
 ]
 
 load_dotenv()
 
+# The chat's LLM and its backups (Kevin, 25 November 2026). From 23 November Gemini's models failed in turn:
+# gemini-3.1-flash-lite returned "503, high demand" for over a day (the chat gave no answer at all), then
+# gemini-3.5-flash timed out on every call while the first had recovered. So each model gets MODEL_TIMEOUT_SECONDS
+# to answer, and on a failure or a timeout the next one in BACKUP_MODELS takes over (agent_forecast.build_agent);
+# if none answers the chat shows the forecast itself, without an LLM (offline_reply.py). A model may only join this list after the 19-case
+# evaluation, with every flag read (8 December 2026, 20 questions each: main 20 passed, backups 17 and 16, no invented
+# sales figure). Exact names only: Google moves names like "gemini-flash-lite-latest" to models never evaluated here.
 MODEL = "gemini-3.1-flash-lite"
+BACKUP_MODELS = ("gemini-3.5-flash-lite", "gemini-3.6-flash")
+MODEL_TIMEOUT_SECONDS = 20
 
 SYSTEM_INSTRUCTION = f"""
 You are a friendly, knowledgeable assistant helping a hospitality venue

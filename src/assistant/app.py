@@ -22,7 +22,7 @@ import uuid
 import gradio as gr
 import requests
 
-from src.assistant.agent_forecast import _extract_text, build_agent, invoke_agent
+from src.assistant.agent_forecast import answer, build_agent
 from src.assistant.tools import API_BASE_URL
 from src.assistant.query_forecast import MODEL_INTRO_MESSAGE
 from src.assistant.theme import CSS, HEAD, HEADER_HTML, INTRO_HTML, PRIVACY_HTML, RESTORE_JS, TOGGLE_JS
@@ -56,8 +56,7 @@ def legend_markdown(choice_id: str) -> str:
 
 
 def chat_fn(message: str, history: list, thread_id: str, model_version: str) -> str:
-    result = invoke_agent(agent, message, thread_id, model_version)
-    return _extract_text(result["messages"][-1].content)
+    return answer(agent, message, thread_id, model_version)
 
 
 with gr.Blocks(title="Hospitality Forecasting Assistant") as demo:
