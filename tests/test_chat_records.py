@@ -6,6 +6,7 @@ the answer. Nothing here reaches Firestore.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage  # noqa: E402
 from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 
-from src.assistant import agent_forecast, chat_records, theme  # noqa: E402
+from src.assistant import agent_forecast, chat_records  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -125,7 +126,10 @@ def test_values_take_firestores_form():
 
 def test_the_privacy_text_says_what_happens():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    # Read as text: importing the page needs gradio, which the CI tests do not install.
     page = (ROOT / "src/assistant/app.py").read_text(encoding="utf-8")
+    theme = (ROOT / "src/assistant/theme.py").read_text(encoding="utf-8")
+    contact = re.search(r'CONTACT_EMAIL = "(.+)"', theme).group(1)
     assert "Each question asked in the chat is recorded" in readme and "reviewed every 12 months" in readme
-    assert f"send its chat ID, shown under the chat, to {theme.CONTACT_EMAIL}" in readme
-    assert "are recorded to" in theme.PRIVACY_HTML and "your questions and the answers are recorded" in page
+    assert f"send its chat ID, shown under the chat, to {contact}" in readme
+    assert "Your questions and the answers are recorded to" in theme and "your questions and the answers are recorded" in page
