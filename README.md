@@ -1,3 +1,5 @@
+> **Note:** the live chat assistant may be down at times. Google's Gemini service, which writes its answers, has been returning "503 - high demand" errors on and off since 23 November 2026. The forecasting API is not affected. If the chat does not answer, please try again later.
+
 # Hospitality Forecasting System
 
 [![CI](https://github.com/kevinpinoarias/hospitality-forecasting-system/actions/workflows/ci.yml/badge.svg)](https://github.com/kevinpinoarias/hospitality-forecasting-system/actions/workflows/ci.yml)
