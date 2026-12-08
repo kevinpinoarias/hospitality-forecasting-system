@@ -7,6 +7,7 @@ Scoring the forecast log: add the actual sales that have arrived, then compare t
 * The manager's forecast for those days reaches us in the same weekly export, after the day; it is appended to `log/manager_forecasts.csv` the same way and scored as a benchmark
   (it was never an input to any forecast in the log).
 * Scores are written to `log/scores/latest.md` and `log/scores/tables.csv` (derived outputs, rewritten each time); forecasts are never touched.
+* Forecasts issued after the Monday deadline (`late`) count the same as on-time ones (amendment of 8 December 2026); both are `live`. Replays of later-registered versions stay apart.
 * Every table is on matched days: the two things compared are scored on the same target dates, same forecast type and same variant.
 * Q1 portfolio vs manager; Q2 post vs portfolio; Q3 hydro vs post on Hydro Thursdays (sign test); Q4 (once v1.11 rows exist) the v1.11 hydro arm vs the v1 hydro arm, on all days and on
   Saturdays (sign test); Q5 (once holiday_rule rows exist) the holiday rule (0 on the closed days, the earlier Boxing Days' mean on Boxing Day) against each model and the manager on those days only.
@@ -40,6 +41,7 @@ MANAGER_COL = "forecast_sales"  # the manager's forecast column of the engineere
 ACTUAL_COLUMNS = ["target_date", "actual_sales", "recorded_at", "source"]
 MANAGER_COLUMNS = ["target_date", "manager_forecast", "recorded_at", "source"]
 MIN_DAYS_FOR_INTERVAL = 14
+LIVE_LABELS = ("on_time", "late")  # scored together; `replay` rows are scored apart
 FORMAL_READING = ("26 weeks of forecasts (Q1, Q2); 20 Hydro Thursdays or 52 weeks (Q3); 52 Saturdays (Q4, and Q6 the same for v1.12 against v1.11, descriptive until then); Q5 (the holiday rule) is three days a year, "
                   "so descriptive after the first Christmas; Q7 (v1.13) is 14 days a year, read first after 8 January 2027 and descriptive until then; Q8 (v1.14) is read on Monday to Saturday after 52 weeks; Q9 and Q10 (the hybrid stand-in) are read on 24 December to 2 January after it has passed and descriptive until then")
 
@@ -100,16 +102,16 @@ def scored_frame(log_repo: Path) -> pd.DataFrame:
 
 
 def accuracy_table(frame: pd.DataFrame) -> pd.DataFrame:
-    """Days, mean absolute error and bias (forecast minus actual) for every forecast type, model, variant and on-time label."""
-    keys = ["forecast_type", "model", "variant", "on_time"]
-    g = frame.groupby(keys)
+    """Days, mean absolute error and bias (forecast minus actual) for every forecast type, model and variant, the live forecasts (on time or late) and the replays apart."""
+    made = frame["on_time"].where(~frame["on_time"].isin(LIVE_LABELS), "live")
+    g = frame.assign(made=made).groupby(["forecast_type", "model", "variant", "made"])
     return pd.DataFrame({"days": g.size(), "MAE": g["miss"].apply(lambda s: s.abs().mean()), "bias": g["miss"].mean()}).reset_index()
 
 
 def paired_difference(frame: pd.DataFrame, a: tuple[str, str], b: tuple[str, str], forecast_type: str, days: set[str] | None = None) -> dict:
-    """Error of a minus error of b (negative: a is better) on the days both have a forecast, with a 95% moving-block bootstrap interval once there are enough days.
+    """Error of a minus error of b (negative: a is better) on the days both have a live forecast (on time or late), with a 95% moving-block bootstrap interval once there are enough days.
     a and b are (model, variant)."""
-    sel = frame[(frame["forecast_type"] == forecast_type) & (frame["on_time"] == "on_time")]
+    sel = frame[(frame["forecast_type"] == forecast_type) & frame["on_time"].isin(LIVE_LABELS)]
     left = sel[(sel["model"] == a[0]) & (sel["variant"] == a[1])].set_index("target_date")
     right = sel[(sel["model"] == b[0]) & (sel["variant"] == b[1])].set_index("target_date")
     common = sorted(set(left.index) & set(right.index) & (days if days is not None else set(left.index)))
@@ -159,8 +161,8 @@ def build_report(frame: pd.DataFrame) -> tuple[str, pd.DataFrame]:
     table = accuracy_table(frame)
     n_days = frame["target_date"].nunique()
     lines = ["# Forecast log: scores", "", f"Days with an actual: {n_days} (first {frame['target_date'].min()}, last {frame['target_date'].max()}). "
-             f"Descriptive until the pre-registered readings: {FORMAL_READING}.", "", "## Accuracy (mean absolute error and bias, £ a day; on-time and late forecasts apart)", "",
-             table.round(1).to_markdown(index=False), "", "## The decisions (on-time forecasts, matched days; negative change means the first is better)", ""]
+             f"Descriptive until the pre-registered readings: {FORMAL_READING}.", "", "## Accuracy (mean absolute error and bias, £ a day; live forecasts, on time or late, and replays apart)", "",
+             table.round(1).to_markdown(index=False), "", "## The decisions (live forecasts, on time or late, on matched days; negative change means the first is better)", ""]
     rows = []
     for ftype in sorted(frame["forecast_type"].unique()):
         for question, a, b, variant_label in (

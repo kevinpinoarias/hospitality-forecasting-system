@@ -125,16 +125,17 @@ def _scored():
     return pd.DataFrame(rows)
 
 
-def test_paired_differences_use_matched_on_time_days_only():
+def test_paired_differences_count_late_forecasts_and_leave_replays_out():
     from src.forecast_log import score_forecasts as sf
 
     frame = _scored()
-    late = frame.iloc[:4].copy()
-    late["on_time"] = "late"
-    late["miss"] = 9999.0
-    frame = pd.concat([frame, late], ignore_index=True)
+    frame.loc[frame["target_date"] <= "2026-11-08", "on_time"] = "late"  # a week issued after its deadline
+    replay = frame.iloc[:4].copy()
+    replay["on_time"] = "replay"
+    replay["miss"] = 9999.0
+    frame = pd.concat([frame, replay], ignore_index=True)
     q2 = sf.paired_difference(frame, ("post", "no_manager"), ("portfolio", "no_manager"), "NW")
-    assert q2["days"] == 20 and q2["change"] == pytest.approx(-40.0) and q2["better_days"] == 20  # late rows do not count
+    assert q2["days"] == 20 and q2["change"] == pytest.approx(-40.0) and q2["better_days"] == 20  # the late week counts, the replay does not
     q1 = sf.paired_difference(frame, ("portfolio", "no_manager"), ("manager", ""), "NW")
     assert q1["change"] == pytest.approx(-20.0)
     assert not np.isnan(q2["lo"])  # 20 days: enough for an interval
@@ -155,6 +156,12 @@ def test_the_accuracy_table_reports_error_and_bias_by_model():
     table = sf.accuracy_table(_scored()).set_index("model")
     assert table.loc["post", "MAE"] == pytest.approx(60.0) and table.loc["post", "bias"] == pytest.approx(60.0)
     assert table.loc["hydro", "days"] == 20
+
+    frame = _scored()
+    frame.loc[frame["target_date"] <= "2026-11-08", "on_time"] = "late"
+    frame.loc[frame["target_date"] >= "2026-11-16", "on_time"] = "replay"
+    days = sf.accuracy_table(frame).set_index(["model", "made"])["days"]
+    assert days[("post", "live")] == 14 and days[("post", "replay")] == 6  # on-time and late forecasts are one group
 
 
 def test_the_weekly_drop_copies_only_new_files_and_finds_gaps(tmp_path):
