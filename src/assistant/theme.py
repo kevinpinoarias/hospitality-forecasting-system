@@ -239,9 +239,12 @@ INTRO_HTML = (
     "was last week's forecast?&rdquo;. Answers are grounded in a real, live forecasting API &mdash; never invented.</p></section>"
 )
 
+# Where visitors write to have a chat's record deleted (also in the README's "Data and privacy").
+CONTACT_EMAIL = "kevin.pino.arias@outlook.com"
+
 PRIVACY_HTML = (
-    '<div class="privacy"><div class="inner"><strong>Privacy.</strong> Please don\'t type personal data. Your messages '
-    "are sent to Google's Gemini API to write the answers, and this app keeps them only in the running chat's memory. "
+    '<div class="privacy"><div class="inner"><strong>Privacy.</strong> Your questions and the answers are recorded to '
+    "check and improve this assistant. Please don't type personal data. Messages are also sent to Google's Gemini API to write the answers. "
     "The hosting service (Google Cloud Run) keeps standard request logs, which can include IP addresses, and this page "
     f'loads its fonts from Google Fonts. See &ldquo;Data and privacy&rdquo; in the <a href="{REPO_URL}#data-and-privacy" '
     'target="_blank" rel="noopener">project README</a>.</div></div>'

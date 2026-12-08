@@ -6,7 +6,7 @@ verified.
 
 The agent itself is built once, at module load, and shared across every
 visitor - but each browser session gets its own unique conversation
-thread_id (via gr.State, generated once per session), so multiple people
+thread_id (the chat ID, generated once per page load), so multiple people
 using the public deployment at once never see each other's conversation
 history.
 
@@ -23,9 +23,10 @@ import gradio as gr
 import requests
 
 from src.assistant.agent_forecast import answer, build_agent
+from src.assistant.chat_records import checked_chat_id
 from src.assistant.tools import API_BASE_URL
 from src.assistant.query_forecast import MODEL_INTRO_MESSAGE
-from src.assistant.theme import CSS, HEAD, HEADER_HTML, INTRO_HTML, PRIVACY_HTML, RESTORE_JS, TOGGLE_JS
+from src.assistant.theme import CONTACT_EMAIL, CSS, HEAD, HEADER_HTML, INTRO_HTML, PRIVACY_HTML, RESTORE_JS, TOGGLE_JS
 
 agent = build_agent()
 
@@ -55,8 +56,14 @@ def legend_markdown(choice_id: str) -> str:
     return f"**{choice_label(c)}:** {c['legend']} *{c['status']}*"
 
 
+def new_chat_id() -> tuple[str, str]:
+    """A visit's chat ID, and the line under the chat that shows it. Made together, so the two always match."""
+    chat_id = str(uuid.uuid4())
+    return chat_id, f"Your chat ID: `{chat_id}`. To have this chat's record deleted, send the ID to {CONTACT_EMAIL}."
+
+
 def chat_fn(message: str, history: list, thread_id: str, model_version: str) -> str:
-    return answer(agent, message, thread_id, model_version)
+    return answer(agent, message, checked_chat_id(thread_id), model_version)
 
 
 with gr.Blocks(title="Hospitality Forecasting Assistant") as demo:
@@ -68,9 +75,13 @@ with gr.Blocks(title="Hospitality Forecasting Assistant") as demo:
         with gr.Column(elem_id="chat-card"):
             # The model chosen below the chat, kept per visitor; the chat reads it with every message.
             selected_model = gr.State("standard")
+            # One random ID per visit: the key of the chat's memory and of its records, shown under the chat. The page
+            # holds it and sends it with every message (a gr.State lives on the server: it gave the chat a different
+            # ID from the one shown, and is lost when the server restarts).
+            chat_id = gr.Textbox(visible="hidden", elem_id="chat-id-value")
             gr.ChatInterface(
                 fn=chat_fn,
-                additional_inputs=[gr.State(lambda: str(uuid.uuid4())), selected_model],
+                additional_inputs=[chat_id, selected_model],
                 # A real, static greeting (not LLM-generated) so every new conversation
                 # opens with the trained model's actual evaluated accuracy - see
                 # MODEL_INTRO_MESSAGE's own comment for why this is a fixed string
@@ -81,9 +92,9 @@ with gr.Blocks(title="Hospitality Forecasting Assistant") as demo:
                     "Ask about the sales forecast in plain language - e.g. \"what's the forecast for next Saturday?\", "
                     "\"is anything special about this weekend?\", \"what if it rains?\", or \"how accurate was last "
                     "week's forecast?\". Answers are grounded in a real, live forecasting API - never invented."
-                    "\n\n**Privacy:** please don't type personal data. Your messages are sent to Google's Gemini API to "
-                    "write the answers, and this app keeps them only in the running chat's memory. The hosting service "
-                    "(Google Cloud Run) keeps standard request logs, which can include IP addresses. See \"Data and "
+                    "\n\n**Privacy:** your questions and the answers are recorded to check and improve this assistant. Please "
+                    "don't type personal data. Messages are also sent to Google's Gemini API to write the answers. The hosting "
+                    "service (Google Cloud Run) keeps standard request logs, which can include IP addresses. See \"Data and "
                     "privacy\" in the project README."
                 ),
                 examples=[
@@ -100,10 +111,12 @@ with gr.Blocks(title="Hospitality Forecasting Assistant") as demo:
             )
             model_legend = gr.Markdown(legend_markdown("standard"), elem_id="model-legend")
             model_choice.change(lambda choice: (choice, legend_markdown(choice)), inputs=model_choice, outputs=[selected_model, model_legend])
+            chat_id_line = gr.Markdown(elem_id="chat-id")
     gr.HTML(PRIVACY_HTML, elem_classes="warm-only")
     # Both run in the browser: the button flips the look, the load event restores the visitor's last choice.
     style_toggle.click(fn=None, js=TOGGLE_JS)
     demo.load(fn=None, js=RESTORE_JS)
+    demo.load(new_chat_id, outputs=[chat_id, chat_id_line], api_visibility="private")
 
 if __name__ == "__main__":
     # 0.0.0.0 works fine for local use too (still reachable via localhost),

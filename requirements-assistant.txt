@@ -9,3 +9,4 @@ langchain-google-genai>=4.4
 google-genai>=1.0
 python-dotenv>=1.0
 requests>=2.31
+google-auth>=2.30   # saves the chat's records to Firestore (src/assistant/chat_records.py)

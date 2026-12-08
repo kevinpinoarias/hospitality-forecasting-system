@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import os
+import time
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
@@ -35,6 +36,7 @@ from langchain_core.messages import RemoveMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 
+from src.assistant import chat_records
 from src.assistant import tools as tool_functions
 from src.assistant.offline_reply import offline_reply
 from src.assistant.query_forecast import BACKUP_MODELS, MODEL, MODEL_TIMEOUT_SECONDS, SYSTEM_INSTRUCTION, TOOL_FUNCTIONS
@@ -178,17 +180,27 @@ def _forget_failed_turn(agent, config: dict, before: list[str]) -> None:
 
 def answer(agent, question: str, thread_id: str, model_version: str | None = None) -> str:
     """The chat's reply to one message: the agent's answer, or, when the agent fails (every Gemini model is down, or
-    the forecasting API is), the reply that needs no LLM (src/assistant/offline_reply.py)."""
+    the forecasting API is), the reply that needs no LLM (src/assistant/offline_reply.py). In the live chat each question is also recorded
+    (src/assistant/chat_records.py); `thread_id` is the chat ID the visitor sees."""
+    started = time.monotonic()
     config = {"configurable": {"thread_id": thread_id}}
     before = _message_ids(agent, config)
+    conversation, failure = [], None
     try:
-        result = invoke_agent(agent, question, thread_id, model_version)
-        return _extract_text(result["messages"][-1].content)
+        conversation = invoke_agent(agent, question, thread_id, model_version)["messages"]
+        reply = _extract_text(conversation[-1].content)
     except Exception as error:
         # Only the kind of error: its text could repeat what the visitor typed.
-        logger.warning("The agent failed (%s); replying without an LLM", type(error).__name__)
-    _forget_failed_turn(agent, config, before)
-    return offline_reply(dt.datetime.now(dt.timezone.utc).date(), model_version)
+        failure = type(error).__name__
+        logger.warning("The agent failed (%s); replying without an LLM", failure)
+        _forget_failed_turn(agent, config, before)
+        conversation = []
+        reply = offline_reply(dt.datetime.now(dt.timezone.utc).date(), model_version)
+    chat_records.save(
+        chat_id=thread_id, question=question, reply=reply, seconds=time.monotonic() - started, forecast_model=model_version,
+        turn=[m for m in conversation if m.id not in set(before)], conversation=conversation, error=failure,
+    )
+    return reply
 
 
 def invoke_agent(agent, question: str, thread_id: str, model_version: str | None = None):

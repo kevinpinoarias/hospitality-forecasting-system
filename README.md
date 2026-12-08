@@ -554,7 +554,7 @@ https://hospitality-forecasting-assistant-56220375160.us-central1.run.app
 
 > Same cold-start note as the API above: this also scales to zero when idle, so the first message can take 20-45 seconds.
 
-> Messages are sent to Google's Gemini API to write the answers, so please don't type personal data - see [Data and privacy](#data-and-privacy).
+> Questions and answers are recorded to check and improve the assistant, and messages are sent to Google's Gemini API to write the answers, so please don't type personal data - see [Data and privacy](#data-and-privacy).
 
 **Which language model answers.** `gemini-3.1-flash-lite`, with `gemini-3.5-flash-lite` and then `gemini-3.6-flash` as automatic backups: each model gets 20 seconds, and on an error or a timeout the next one takes over. If none answers, the chat still shows the model's forecast for the next two weeks, written by code, because the numbers come from the forecasting API and not from the language model. If that API is down too, it shows the usual sales for each weekday at that time of year, with last year's and last week's sales where they are known, clearly marked as not a forecast (`src/assistant/offline_reply.py`). This was added after Gemini's models failed in turn from 23 November 2026 (`gemini-3.1-flash-lite` returned "503, high demand" for over a day, then `gemini-3.5-flash` timed out on every call). A model joins the chain only after the 19-case evaluation below, with every flagged answer read: on 8 December 2026 the main model passed all 20 questions, and the backups passed 17 and 16, with small slips or false alarms and no invented sales figure. The names are exact versions, because Google moves names such as `gemini-flash-lite-latest` to newer models; all three are from the same provider, so in a Google-wide outage the chat can only give those fixed replies.
 
@@ -677,7 +677,9 @@ This is a portfolio project, not a regulated service. It is built so that no per
 
 **The live API and chat assistant.**
 
-- There are no accounts and no sign-in. The application does not store questions or answers; the chat's memory lives in the running process, keyed to one browser session.
+- There are no accounts and no sign-in. Each question asked in the chat is recorded with its answer, the data used to write it, the time, the language model, the forecasting model chosen, how long it took, any error, automatic quality-check results and a random chat ID. No name or IP address is added to these records.
+- The records are used only to find mistakes and improve the assistant. They are stored in Google Cloud (Firestore, London), and only the project's author reads them. They are reviewed every 12 months and deleted when no longer needed.
+- To have a chat deleted, send its chat ID, shown under the chat, to kevin.pino.arias@outlook.com.
 - Messages typed into the assistant are sent to Google's Gemini API to write the answers. Please do not type personal data into the chat.
 - The hosting platform (Google Cloud Run) keeps its standard request logs, which can include IP addresses and are under Google Cloud's own retention settings, not the application's.
 - The chat page loads its fonts from Google Fonts, so Google can see a visitor's IP address when the page opens, as with any web font.
