@@ -24,17 +24,22 @@ Adds two real capabilities beyond step 1:
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import os
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelFallbackMiddleware
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.messages import RemoveMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 
 from src.assistant import tools as tool_functions
+from src.assistant.offline_reply import offline_reply
 from src.assistant.query_forecast import BACKUP_MODELS, MODEL, MODEL_TIMEOUT_SECONDS, SYSTEM_INSTRUCTION, TOOL_FUNCTIONS
+
+logger = logging.getLogger(__name__)
 
 # The model chosen in the chat's dropdown travels with each message as a per-call setting
 # (config["configurable"]["model_version"]); the two forecast tools read it from there, so the
@@ -159,21 +164,31 @@ def build_agent(mode: str | None = None):
     )
 
 
-# What the chat shows instead of no answer at all, when every model fails or a service does not reply in time
-# (the forecasting API can take close to a minute to start after a quiet spell).
-BUSY_MESSAGE = (
-    "Sorry - I couldn't get an answer just now: the forecasting service or the AI that writes my replies "
-    "didn't respond in time. Please try again in a minute."
-)
+def _message_ids(agent, config: dict) -> list[str]:
+    return [m.id for m in agent.get_state(config).values.get("messages", [])]
+
+
+def _forget_failed_turn(agent, config: dict, before: list[str]) -> None:
+    """Takes a failed turn back out of the conversation's memory. When a tool fails, the memory is left holding a
+    tool call with no result, which the LLM may refuse in every later question of the same conversation."""
+    left_over = [RemoveMessage(id=i) for i in _message_ids(agent, config) if i not in set(before)]
+    if left_over:
+        agent.update_state(config, {"messages": left_over}, as_node="model")
 
 
 def answer(agent, question: str, thread_id: str, model_version: str | None = None) -> str:
-    """The chat's reply to one message: the agent's answer, or BUSY_MESSAGE if every model failed."""
+    """The chat's reply to one message: the agent's answer, or, when the agent fails (every Gemini model is down, or
+    the forecasting API is), the reply that needs no LLM (src/assistant/offline_reply.py)."""
+    config = {"configurable": {"thread_id": thread_id}}
+    before = _message_ids(agent, config)
     try:
         result = invoke_agent(agent, question, thread_id, model_version)
-    except Exception:
-        return BUSY_MESSAGE
-    return _extract_text(result["messages"][-1].content)
+        return _extract_text(result["messages"][-1].content)
+    except Exception as error:
+        # Only the kind of error: its text could repeat what the visitor typed.
+        logger.warning("The agent failed (%s); replying without an LLM", type(error).__name__)
+    _forget_failed_turn(agent, config, before)
+    return offline_reply(dt.datetime.now(dt.timezone.utc).date(), model_version)
 
 
 def invoke_agent(agent, question: str, thread_id: str, model_version: str | None = None):
